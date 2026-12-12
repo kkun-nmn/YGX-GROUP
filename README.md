@@ -6,6 +6,8 @@ A bilingual, responsive corporate ecosystem and building-management web app. The
 
 - English and Mongolian interface with centralized translations.
 - Corporate ecosystem directory, profiles, divisions, and searchable management records.
+- Education division with exactly five editable placeholder school profiles (two private, three public), public profiles, and a browser-local application preview.
+- School-scoped dashboards for admissions, students, staff, academics, facilities, communications, tuition/finance, reports, access roles, and audit history. All student, applicant, and finance records start empty.
 - Three headquarters with 400 above-ground floors and 19 basement floors, generated as unassigned records.
 - Floor explorer and administrator editor with save, edit, clear, cancel, empty/assigned filters, and validation.
 - Interactive procedural canvas building visualization with rotation, zoom, section view, and selected-floor highlighting.
@@ -46,3 +48,9 @@ On a new browser profile all floor assignment fields, including facilities and i
 The admin login asks the first-time administrator to create an access code; no code is preconfigured or included in the repository. A salted PBKDF2 hash is stored in this browser, and login sessions last for the current browser tab. If you forget the code, reset this browser's administrator setup from the login screen; existing management records remain.
 
 This client-side login is for prototype testing, not production security. Browser `localStorage` changes stay on the device and do not synchronize across users or devices. Do not enter confidential data; use server-side authentication and shared storage for production.
+
+## Education prototype and privacy
+
+The Education division starts with five clearly identified editable placeholders; they are not real schools. No school logo, director, student, teacher, applicant, tuition, payment, or financial information is prefilled. Public-school fees remain unconfigured until an administrator enters a policy based on applicable rules and the school's actual terms. Public school profiles do not display student counts, director details, or finance records.
+
+Super administrators can create school-scoped administrator, admissions, teacher, and finance access codes from **Admin → Education → select a school → Access & roles**. Access is enforced only by the browser app and local storage, so this is not production authorization. The public application preview writes into the same browser's local records and is not a secure or shared submission service. Never enter real personal, student, or financial data until server-side authentication, authorization, encrypted storage, and a secure application backend are configured.

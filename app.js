@@ -1,9 +1,25 @@
 (() => {
-  const { headquarters, organizations, floors: originalFloors, translations } = window.YGX_DATA;
+  const { headquarters, organizations, floors: originalFloors, educationSchools, translations } = window.YGX_DATA;
   const storageKey = "ygx-group-platform-v1";
   const adminCredentialKey = "ygx-admin-credential-v1";
   const adminSessionKey = "ygx-admin-session";
   const pagesBasePath = "/YGX-GROUP/";
+  const educationModules = ["profile", "admissions", "students", "staff", "academics", "facilities", "communications", "finance", "reports", "access", "audit"];
+  const educationModuleKeys = {
+    profile: "schoolProfile", admissions: "admissions", students: "students", staff: "staff", academics: "academics",
+    facilities: "facilitiesManagement", communications: "communications", finance: "tuitionAndFinance",
+    reports: "reports", access: "accessControl", audit: "auditLogs"
+  };
+  const educationSchemas = {
+    admissions: ["applicantName", "applicantId", "desiredGrade", "guardianContact", "applicationDate", "requiredDocuments", "examRecords", "applicationStatus", "admissionDecision", "enrollmentConfirmation"],
+    students: ["studentName", "studentId", "gradeClass", "attendance", "academicPerformance", "behaviorRecords", "parentContacts", "transferGraduation"],
+    staff: ["staffName", "jobTitle", "qualifications", "subjects", "employmentInformation", "workSchedule", "staffStatus"],
+    academics: ["academicCategory", "recordTitle", "gradeClass", "subject", "startDate", "content"],
+    facilities: ["facilityName", "facilityType", "facilityStatus", "maintenanceDate", "content"],
+    communications: ["communicationTitle", "communicationType", "audience", "sendDate", "content", "communicationStatus"],
+    finance: ["financeRecordType", "currency", "annualTuition", "semesterTuition", "monthlyPayment", "enrollmentFee", "discounts", "scholarships", "financialAid", "paymentDate", "paymentAmount", "outstandingBalance", "refundRecords", "income", "expenses", "content"]
+  };
+  const educationRoles = ["schoolAdmin", "admissions", "teacher", "finance"];
   const labels = {
     artists: "artists", actors: "actors", producers: "producers", choreographers: "choreographers", creative: "creativePersonnel",
     songs: "songs", projects: "projects", employees: "employees", news: "news", subsidiaries: "subsidiaries"
@@ -35,7 +51,11 @@
   }
 
   function loadState() {
-    const empty = { floors: originalFloors.map(cloneFloor), records: Object.fromEntries(Object.keys(labels).map(key => [key, []])) };
+    const empty = {
+      floors: originalFloors.map(cloneFloor),
+      records: Object.fromEntries(Object.keys(labels).map(key => [key, []])),
+      education: emptyEducationState()
+    };
     try {
       const saved = localStorage.getItem(storageKey);
       if (!saved) return empty;
@@ -44,7 +64,8 @@
       const floorMap = new Map(changedFloors.map(floor => [floorKey(floor), floor]));
       return {
         floors: originalFloors.map(base => cloneFloor({ ...base, ...(floorMap.get(floorKey(base)) || {}) })),
-        records: Object.fromEntries(Object.keys(labels).map(key => [key, Array.isArray(parsed.records?.[key]) ? parsed.records[key] : []]))
+        records: Object.fromEntries(Object.keys(labels).map(key => [key, Array.isArray(parsed.records?.[key]) ? parsed.records[key] : []])),
+        education: normalizeEducationState(parsed.education)
       };
     } catch (error) {
       console.error("Could not read YGX local data:", error);
@@ -53,9 +74,32 @@
     }
   }
 
+  function emptyEducationState() {
+    return {
+      schools: educationSchools.map(school => structuredClone(school)),
+      records: Object.fromEntries(Object.keys(educationSchemas).map(key => [key, []])),
+      users: [],
+      audit: []
+    };
+  }
+
+  function normalizeEducationState(saved = {}) {
+    const defaults = emptyEducationState();
+    const savedSchools = new Map((Array.isArray(saved.schools) ? saved.schools : []).map(school => [school.id, school]));
+    return {
+      schools: educationSchools.map(base => {
+        const item = savedSchools.get(base.id) || {};
+        return { ...structuredClone(base), ...item, tuition: { ...base.tuition, ...(item.tuition || {}) } };
+      }),
+      records: Object.fromEntries(Object.keys(educationSchemas).map(key => [key, Array.isArray(saved.records?.[key]) ? saved.records[key] : []])),
+      users: Array.isArray(saved.users) ? saved.users : [],
+      audit: Array.isArray(saved.audit) ? saved.audit : defaults.audit
+    };
+  }
+
   function persist() {
     try {
-      localStorage.setItem(storageKey, JSON.stringify({ floors: state.floors, records: state.records }));
+      localStorage.setItem(storageKey, JSON.stringify({ floors: state.floors, records: state.records, education: state.education }));
       return true;
     } catch (error) {
       console.error("Could not save YGX local data:", error);
@@ -82,7 +126,7 @@
     const parts = path.split("/").filter(Boolean);
     if (!raw) {
       const currentPath = location.pathname.replace(/^\/YGX-GROUP\/?/, "").replace(/\/+$/, "");
-      if (["entertainment", "buildings", "subsidiaries"].includes(currentPath)) {
+      if (["entertainment", "buildings", "subsidiaries", "education"].includes(currentPath)) {
         return { path: currentPath, section: "", id: "", params: new URLSearchParams(location.search) };
       }
     }
@@ -97,8 +141,52 @@
     location.hash = `/${path.replace(/^\/+/, "")}`;
   }
 
+  function adminSession() {
+    try {
+      const saved = sessionStorage.getItem(adminSessionKey);
+      if (saved === "active") return { role: "superAdmin", userName: "Super administrator", schoolId: "" };
+      return saved ? JSON.parse(saved) : null;
+    } catch (error) {
+      console.error("Could not read administrator session:", error);
+      return null;
+    }
+  }
+
   function hasAdminSession() {
-    return sessionStorage.getItem(adminSessionKey) === "active";
+    return Boolean(adminSession());
+  }
+
+  function schoolById(id) {
+    return state.education.schools.find(school => school.id === id);
+  }
+
+  function activeEducationUser() {
+    const session = adminSession();
+    return session && session.role !== "superAdmin"
+      ? state.education.users.find(user => user.id === session.userId && user.active)
+      : null;
+  }
+
+  function canManageSchool(schoolId) {
+    const session = adminSession();
+    return Boolean(session && (session.role === "superAdmin" || (session.schoolId === schoolId && activeEducationUser())));
+  }
+
+  function canAccessEducationModule(module, schoolId) {
+    const session = adminSession();
+    if (!session) return false;
+    if (session.role === "superAdmin") return true;
+    const user = activeEducationUser();
+    if (!user || user.schoolId !== schoolId) return false;
+    if (user.role === "schoolAdmin") return module !== "access" && module !== "audit";
+    if (user.role === "admissions") return module === "admissions";
+    if (user.role === "teacher") return ["students", "academics", "communications"].includes(module);
+    if (user.role === "finance") return ["finance", "reports"].includes(module);
+    return false;
+  }
+
+  function defaultEducationModule(role) {
+    return role === "admissions" ? "admissions" : role === "teacher" ? "students" : role === "finance" ? "finance" : "profile";
   }
 
   function floorKey(floor) {
@@ -139,7 +227,7 @@
   }
 
   function header() {
-    const links = [["home", "home", pageHref("")], ["entertainment", "entertainment", pageHref("entertainment")], ["buildings", "buildings", pageHref("buildings")], ["subsidiaries", "subsidiaries", pageHref("subsidiaries")], ["ecosystem", "ecosystem", "#/ecosystem"], ["news", "news", "#/news"]];
+    const links = [["home", "home", pageHref("")], ["entertainment", "entertainment", pageHref("entertainment")], ["buildings", "buildings", pageHref("buildings")], ["subsidiaries", "subsidiaries", pageHref("subsidiaries")], ["education", "education", pageHref("education")], ["ecosystem", "ecosystem", "#/ecosystem"], ["news", "news", "#/news"]];
     return `<header class="site-header">
       <a class="brand" href="${pageHref("")}" aria-label="YGX Group home"><span class="brand-mark">YGX</span><span class="brand-name">GROUP</span></a>
       <button class="mobile-menu" data-action="menu" aria-label="${t("menu")}"><span></span><span></span><span></span></button>
@@ -173,6 +261,7 @@
         <a class="home-section-card home-section-entertainment" href="${pageHref("entertainment")}"><span class="home-section-number">01</span><span class="home-section-mark">♫</span><h2>${t("entertainment")}</h2><p>${t("sectionEntertainment")}</p><span class="home-section-cta">${t("explore")} ↗</span></a>
         <a class="home-section-card home-section-buildings" href="${pageHref("buildings")}"><span class="home-section-number">02</span><span class="home-section-mark">▥</span><h2>${t("buildings")}</h2><p>${t("sectionBuildings")}</p><span class="home-section-cta">${t("explore")} ↗</span></a>
         <a class="home-section-card home-section-subsidiaries" href="${pageHref("subsidiaries")}"><span class="home-section-number">03</span><span class="home-section-mark">⌘</span><h2>${t("subsidiaries")}</h2><p>${t("sectionSubsidiaries")}</p><span class="home-section-cta">${t("explore")} ↗</span></a>
+        <a class="home-section-card home-section-education" href="${pageHref("education")}"><span class="home-section-number">04</span><span class="home-section-mark">♧</span><h2>${t("education")}</h2><p>${t("sectionEducation")}</p><span class="home-section-cta">${t("explore")} ↗</span></a>
       </div></div></section>
       <section class="headquarters-section"><div class="section-wrap"><div class="section-heading"><div><p class="eyebrow">${t("headquartersLabel")}</p><h2>${t("headquartersTitle")}</h2></div><a class="text-link" href="#/buildings">${t("discover")} <span>↗</span></a></div><div class="building-grid">${headquarters.map(buildingCard).join("")}</div></div></section>
       <section class="ecosystem-band"><div class="section-wrap ecosystem-band-inner"><p class="eyebrow">02 / ECOSYSTEM</p><div><h2>${t("ecosystemTitle")}</h2><p>${t("ecosystemText")}</p><a class="button button-outline" href="#/ecosystem">${t("explore")} <span>↗</span></a></div></div></section>
@@ -319,18 +408,21 @@
   }
 
   function adminMenu() {
-    const entries = [
+    const entries = adminSession()?.role !== "superAdmin"
+      ? [["education", "education", "education"]]
+      : [
       ["dashboard", "dashboard", "dashboard"], ["structure", "corporateStructure", "corporateStructure"],
       ["subsidiaries", "subsidiaries", "subsidiaries"], ["artists", "artists", "artists"], ["actors", "actors", "actors"],
       ["producers", "producers", "producers"], ["choreographers", "choreographers", "choreographers"], ["creative", "creativePersonnel", "creativePersonnel"],
-      ["songs", "musicArchive", "songs"], ["buildings", "buildings", "buildings"], ["floors", "floorsSection", "floors"],
+      ["songs", "musicArchive", "songs"], ["buildings", "buildings", "buildings"], ["floors", "floorsSection", "floors"], ["education", "education", "education"],
       ["projects", "constructionProjects", "projects"], ["employees", "employees", "employees"], ["news", "news", "news"], ["settings", "settings", "settings"]
     ];
-    return `<aside class="admin-sidebar"><a class="admin-brand" href="#/admin/dashboard"><span class="brand-mark">YGX</span><span>GROUP<br><small>ADMINISTRATION</small></span></a><p class="eyebrow">${t("management")}</p><nav>${entries.map(([path, key, icon]) => `<a href="#/admin/${path}" class="${route.section === path || (!route.section && path === "dashboard") ? "active" : ""}"><span class="admin-nav-icon">${adminIcon(icon)}</span>${t(key)}</a>`).join("")}</nav><div class="sidebar-bottom"><a href="${pageHref("")}">← ${t("home")}</a><button class="sidebar-logout" data-action="admin-logout">${t("signOut")} ↗</button><span>YGX GROUP · 1.0</span></div></aside>`;
+    const educationRole = adminSession()?.role !== "superAdmin";
+    return `<aside class="admin-sidebar"><a class="admin-brand" href="${educationRole ? "#/admin/education" : "#/admin/dashboard"}"><span class="brand-mark">YGX</span><span>GROUP<br><small>ADMINISTRATION</small></span></a><label class="language-switch admin-language" aria-label="${t("selectLanguage")}"><span>◎</span><select data-action="language" aria-label="${t("selectLanguage")}"><option value="en" ${language() === "en" ? "selected" : ""}>EN</option><option value="mn" ${language() === "mn" ? "selected" : ""}>MN</option></select></label><p class="eyebrow">${t("management")}</p><nav>${entries.map(([path, key, icon]) => `<a href="#/admin/${path}" class="${route.section === path || (!route.section && path === "dashboard") ? "active" : ""}"><span class="admin-nav-icon">${adminIcon(icon)}</span>${t(key)}</a>`).join("")}</nav><div class="sidebar-bottom"><a href="${pageHref("")}">← ${t("home")}</a><button class="sidebar-logout" data-action="admin-logout">${t("signOut")} ↗</button><span>YGX GROUP · 1.0</span></div></aside>`;
   }
 
   function adminIcon(name) {
-    const icons = { dashboard: "◫", corporateStructure: "⌘", subsidiaries: "◇", artists: "♫", actors: "◉", producers: "✳", choreographers: "⌁", songs: "♪", buildings: "▥", floors: "▤", projects: "⌂", employees: "♙", news: "▧", settings: "⚙" };
+    const icons = { dashboard: "◫", corporateStructure: "⌘", subsidiaries: "◇", artists: "♫", actors: "◉", producers: "✳", choreographers: "⌁", songs: "♪", buildings: "▥", floors: "▤", education: "♧", projects: "⌂", employees: "♙", news: "▧", settings: "⚙" };
     return icons[name] || "·";
   }
 
@@ -371,11 +463,156 @@
     return `<div class="admin-page-heading"><div><p class="eyebrow">YGX GROUP / ${t("buildings")} / ${t("floorsSection")}</p><h1>${t("floorsSection")}</h1><p>${t("localStorageNote")}</p></div><span class="admin-date">${countAssigned} / ${buildingFloors(building.id).length} ${t("assignedFloors")}</span></div><div class="notice notice-neutral floor-inventory-note"><span>i</span><p>${t("emptyFloorCount")}: <strong>${buildingFloors(building.id).length - countAssigned}</strong> · ${t("noFloorDetails")}</p></div><div class="floor-admin-select"><label><span>${t("buildingSelect")}</span><select data-action="building-select">${headquarters.map(item => `<option value="${item.id}" ${item.id === building.id ? "selected" : ""}>${esc(item.name)} — ${item.city}</option>`).join("")}</select></label><div class="building-admin-facts"><span>${building.floors} ${t("floors")}</span><span>${building.basements} ${t("basements")}</span><a href="#/buildings/${building.id}">${t("buildingExplorer")} ↗</a></div></div><div class="floor-admin-layout"><section class="floor-admin-directory">${floorControls(building, floor)}<p class="floor-results">${collection.length} ${t("floorsSection")}</p></section><section class="floor-admin-editor" id="selected-floor">${floorDetails(floor, floorEditMode, true)}</section></div>`;
   }
 
+  function schoolDisplayName(school, index = state.education.schools.indexOf(school)) {
+    return school.name.trim() || `${t("schoolPlaceholder")} ${String(index + 1).padStart(2, "0")}`;
+  }
+
+  function schoolTypeLabel(school) {
+    return t(school.type === "private" ? "schoolTypePrivate" : "schoolTypePublic");
+  }
+
+  function educationSchoolCard(school, index = state.education.schools.indexOf(school)) {
+    const typeLabel = schoolTypeLabel(school);
+    const logo = isHttpUrl(school.logoUrl) ? `<img src="${esc(school.logoUrl)}" alt="${esc(schoolDisplayName(school, index))}">` : `<span aria-hidden="true">◇</span>`;
+    return `<a class="education-school-card" href="#/education/school/${school.id}"><span class="education-school-logo" title="${t("logoPlaceholder")}">${logo}</span><span class="education-school-type">${typeLabel}</span><h3>${esc(schoolDisplayName(school, index))}</h3><p>${t("demoPlaceholder")}</p><span class="education-card-arrow">${t("viewSchool")} ↗</span></a>`;
+  }
+
+  function educationPublicPage() {
+    const privateSchools = state.education.schools.filter(school => school.type === "private");
+    const publicSchools = state.education.schools.filter(school => school.type === "public");
+    return `<main class="page-main education-page"><section class="page-hero compact-hero"><p class="eyebrow">YGX GROUP / ${t("educationDivision")}</p><h1>${t("education")}</h1><p>${t("educationIntro")}</p></section><section class="content-section"><div class="notice notice-neutral"><span>i</span><p>${t("demoPlaceholder")}</p></div><div class="education-counts"><div><strong>${state.education.schools.length}</strong><span>${t("schoolProfiles")}</span></div><div><strong>${privateSchools.length}</strong><span>${t("privateSchools")}</span></div><div><strong>${publicSchools.length}</strong><span>${t("publicSchools")}</span></div></div><section class="education-school-group"><div class="directory-group-head"><p class="eyebrow">${t("privateSchools")} <span>02</span></p><div class="hairline"></div></div><div class="education-school-grid">${privateSchools.map(school => educationSchoolCard(school)).join("")}</div></section><section class="education-school-group"><div class="directory-group-head"><p class="eyebrow">${t("publicSchools")} <span>03</span></p><div class="hairline"></div></div><div class="education-school-grid">${publicSchools.map(school => educationSchoolCard(school)).join("")}</div></section><p class="small-note">${t("privacyEducation")}</p></section></main>`;
+  }
+
+  function educationSchoolPublicProfile(school) {
+    const index = state.education.schools.indexOf(school);
+    const details = [
+      ["category", schoolTypeLabel(school)],
+      ["address", school.address],
+      ["publicContact", school.publicContact],
+      ["website", school.website],
+      ["establishedYear", school.establishedYear],
+      ["schoolStatus", school.status && school.status !== "setup-required" ? school.status : t("setupRequired")]
+    ].filter(([, value]) => value);
+    const facilities = (school.facilities || []).filter(Boolean);
+    const photos = (school.campusPhotos || []).filter(isHttpUrl);
+    return `<main class="page-main education-profile"><section class="page-hero profile-hero"><p class="eyebrow">${t("education")} / ${schoolTypeLabel(school)}</p><h1>${esc(schoolDisplayName(school, index))}</h1><p>${t("demoPlaceholder")}</p><span class="profile-stamp">${school.type === "private" ? "P" : "S"}${String(index + 1).padStart(2, "0")}</span></section><section class="content-section profile-content"><p class="notice notice-neutral">${t("demoPlaceholder")}</p>${school.description ? `<p class="education-description">${esc(school.description)}</p>` : `<p class="empty-state">${t("noSchoolRecords")}</p>`}<div class="profile-facts education-facts">${details.map(([key, value]) => `<div><span class="eyebrow">${t(key)}</span><strong>${key === "website" && isHttpUrl(value) ? `<a href="${esc(value)}" rel="noopener noreferrer">${esc(value)}</a>` : esc(value)}</strong></div>`).join("")}</div>${facilities.length ? `<section class="education-public-list"><h2>${t("schoolFacilities")}</h2><div class="education-chip-list">${facilities.map(item => `<span>${esc(item)}</span>`).join("")}</div></section>` : ""}${photos.length ? `<div class="education-photo-grid">${photos.map(url => `<img src="${esc(url)}" alt="${esc(schoolDisplayName(school, index))}" loading="lazy">`).join("")}</div>` : ""}<p class="small-note">${t("privacyEducation")}</p><a class="button button-dark" href="#/education/apply/${school.id}">${t("applyOnline")} ↗</a><a class="text-link" href="${pageHref("education")}">← ${t("education")}</a></section></main>`;
+  }
+
+  function educationApplicationPage(school) {
+    return `<main class="page-main education-application"><section class="page-hero compact-hero"><p class="eyebrow">${t("education")} / ${t("admissions")}</p><h1>${t("applicationPreview")}</h1><p>${esc(schoolDisplayName(school))}</p></section><section class="content-section"><div class="notice notice-warning">${t("privacyEducation")}</div><form class="education-form" data-form="education-application" data-school="${school.id}"><div class="form-grid"><label class="field"><span>${t("applicantName")}</span><input name="applicantName" required autocomplete="off"></label><label class="field"><span>${t("desiredGrade")}</span><input name="desiredGrade" required></label><label class="field field-wide"><span>${t("guardianContact")}</span><input name="guardianContact" required autocomplete="off"></label><label class="field field-wide"><span>${t("requiredDocuments")}</span><textarea name="requiredDocuments" rows="3"></textarea></label></div><p class="small-note">${t("applicationReceived")}</p><p class="form-error" aria-live="polite"></p><div class="form-actions"><button class="button button-dark" type="submit">${t("applyOnline")}</button><a class="button button-outline-dark" href="#/education/school/${school.id}">${t("cancel")}</a></div></form></section></main>`;
+  }
+
+  function educationSchoolFields(school) {
+    const fieldsList = ["name", "logoUrl", "description", "address", "publicContact", "website", "socialLinks", "establishedYear", "schoolDirector", "studentCapacity", "currentStudents", "teacherCount", "schoolStatus"];
+    return fieldsList.map(key => {
+      const wide = ["description", "socialLinks", "address", "publicContact"].includes(key);
+      const value = key === "schoolStatus" && school.status === "setup-required" ? "" : school[key] || "";
+      const type = key === "website" || key === "logoUrl" ? "url" : ["establishedYear", "studentCapacity", "currentStudents", "teacherCount"].includes(key) ? "number" : "text";
+      const privacy = ["schoolDirector", "currentStudents", "teacherCount"].includes(key) ? "education-private-field" : "";
+      const control = wide
+        ? `<textarea name="${key}" rows="3">${esc(value)}</textarea>`
+        : `<input name="${key}" type="${type}" value="${esc(value)}" ${type === "number" ? 'min="0"' : ""} ${key === "schoolDirector" ? 'autocomplete="off"' : ""}>`;
+      return `<label class="field ${wide ? "field-wide" : ""} ${privacy}"><span>${t(key === "name" ? "schoolName" : key)}</span>${control}</label>`;
+    }).join("") + `<label class="field field-wide"><span>${t("schoolFacilities")} · ${t("facilities")}</span><textarea name="facilities" rows="2">${esc((school.facilities || []).join("\n"))}</textarea></label><label class="field field-wide"><span>${t("campusPhotos")} · one URL per line</span><textarea name="campusPhotos" rows="2">${esc((school.campusPhotos || []).join("\n"))}</textarea></label>`;
+  }
+
+  function educationModuleLink(module, schoolId, active) {
+    return `<a class="education-module-link ${active === module ? "active" : ""}" href="#/admin/education?school=${encodeURIComponent(schoolId)}&view=${module}">${t(educationModuleKeys[module])}</a>`;
+  }
+
+  function educationModuleRecords(schoolId, module) {
+    return state.education.records[module].filter(record => record.schoolId === schoolId);
+  }
+
+  function educationMetrics(schools) {
+    const ids = new Set(schools.map(school => school.id));
+    const rows = module => state.education.records[module].filter(record => ids.has(record.schoolId)).length;
+    return [
+      [t("schoolProfiles"), schools.length],
+      [t("applicants"), rows("admissions")],
+      [t("students"), rows("students")],
+      [t("staff"), rows("staff")],
+      [t("academics"), rows("academics")],
+      [t("facilitiesManagement"), rows("facilities")],
+      [t("tuitionAndFinance"), rows("finance")]
+    ];
+  }
+
+  function educationDashboard(schools) {
+    const session = adminSession();
+    const ownSchool = session.role === "superAdmin" ? null : schoolById(session.schoolId);
+    const shownSchools = ownSchool ? [ownSchool] : schools;
+    return `<div class="admin-page-heading"><div><p class="eyebrow">YGX GROUP / ${t("educationDivision")}</p><h1>${t("centralEducationDashboard")}</h1><p>${t("educationIntro")}</p></div><span class="admin-date">${t("localOnly")}</span></div><div class="notice notice-warning education-privacy-notice"><span>!</span><p>${t("privacyEducation")} ${t("localStorageNote")}</p></div><div class="stats-grid education-stats">${educationMetrics(shownSchools).map(([label, count]) => `<article class="stat-card"><span>${esc(label)}</span><strong>${count}</strong></article>`).join("")}</div><div class="admin-section-intro education-list-heading"><div><p class="eyebrow">${t("schoolProfiles")} · ${shownSchools.length}</p><h2>${t("schoolProfiles")}</h2></div></div><div class="education-admin-school-grid">${shownSchools.map((school, index) => `<article class="education-admin-school"><span class="education-school-type">${schoolTypeLabel(school)}</span><h3>${esc(schoolDisplayName(school, state.education.schools.indexOf(school)))}</h3><p>${t("demoPlaceholder")}</p><div class="education-admin-school-actions"><a class="button button-dark" href="#/admin/education?school=${school.id}">${t("schoolDashboard")} ↗</a><a class="text-link" href="#/education/school/${school.id}">${t("viewSchool")}</a></div></article>`).join("")}</div><p class="small-note">${t("reportsSummary")}</p>`;
+  }
+
+  function educationProfileEditor(school) {
+    return `<div class="admin-page-heading"><div><p class="eyebrow">${t("education")} / ${t("schoolProfile")}</p><h1>${esc(schoolDisplayName(school))}</h1><p>${t("demoPlaceholder")}</p></div><span class="status-pill">${schoolTypeLabel(school)}</span></div><div class="notice notice-warning">${t("privacyEducation")}</div><div class="notice notice-neutral"><span>i</span><p>${t(school.type === "public" ? "publicSchoolFees" : "financeNotConfigured")}</p></div><form class="education-form" data-form="education-school" data-school="${school.id}"><div class="form-grid">${educationSchoolFields(school)}</div><p class="form-error" aria-live="polite"></p><div class="form-actions"><button class="button button-dark" type="submit">${t("save")}</button><a class="button button-outline-dark" href="#/education/school/${school.id}">${t("viewSchool")}</a></div></form>`;
+  }
+
+  function educationRoleName(role) {
+    return t(({ schoolAdmin: "roleSchoolAdmin", admissions: "roleAdmissions", teacher: "roleTeacher", finance: "roleFinance" })[role] || "accessRole");
+  }
+
+  function educationRecordsView(school, module) {
+    if (module === "profile") return educationProfileEditor(school);
+    if (module === "finance") {
+      const tuitionFields = ["currency", "annualTuition", "semesterTuition", "monthlyPayment", "enrollmentFee", "discounts", "scholarships", "financialAid", "paymentHistory", "outstandingBalances", "refundRecords", "income", "expenses"];
+      const tuitionForm = `<section class="education-tuition-panel"><div><p class="eyebrow">${t("tuitionAndFinance")}</p><h2>${school.type === "public" ? t("publicSchoolFees") : t("financeNotConfigured")}</h2></div><form data-form="education-tuition" data-school="${school.id}"><div class="form-grid">${tuitionFields.map(key => {
+        const listField = ["paymentHistory", "outstandingBalances", "refundRecords"].includes(key);
+        const value = school.tuition[key];
+        const control = listField || ["discounts", "scholarships", "financialAid"].includes(key)
+          ? `<textarea name="${key}" rows="2">${esc(Array.isArray(value) ? value.join("\n") : value || "")}</textarea>`
+          : `<input name="${key}" value="${esc(value || "")}" inputmode="decimal" autocomplete="off">`;
+        return `<label class="field ${listField ? "field-wide" : ""}"><span>${t(key)}</span>${control}</label>`;
+      }).join("")}</div><p class="form-error" aria-live="polite"></p><button class="button button-dark" type="submit">${t("save")}</button></form></section>`;
+      return `${tuitionForm}${educationModuleRecords(school.id, module).length ? `<div class="education-record-grid">${educationModuleRecords(school.id, module).map(record => `<article class="education-record-card"><span class="eyebrow">${esc(record.financeRecordType || t("financeRecordType"))}</span><h3>${esc(record.paymentAmount || record.annualTuition || t("recordTitle"))}</h3><p>${esc(record.paymentDate || record.content || "")}</p><div class="record-actions"><button class="text-button" data-action="education-edit" data-module="${module}" data-school="${school.id}" data-id="${record.id}">${t("edit")}</button><button class="text-button text-danger" data-action="education-delete" data-module="${module}" data-school="${school.id}" data-id="${record.id}">${t("delete")}</button></div></article>`).join("")}</div>` : `<div class="empty-record-panel"><p>${t("financeNotConfigured")}</p><button class="button button-outline-dark" data-action="education-add" data-module="${module}" data-school="${school.id}">${t("addItem")}</button></div>`}`;
+    }
+    if (module === "reports") {
+      const modules = ["admissions", "students", "staff", "academics", "facilities", "communications", "finance"];
+      const reportCards = modules.map(key => `<article class="education-report-card"><span class="eyebrow">${t(educationModuleKeys[key])}</span><strong>${educationModuleRecords(school.id, key).length}</strong><small>${t("recordsCount")}</small></article>`).join("");
+      return `<div class="admin-page-heading"><div><p class="eyebrow">${t("education")} / ${t("reports")}</p><h1>${t("reports")}</h1><p>${t("reportsSummary")}</p></div></div><div class="education-report-grid">${reportCards}</div><div class="notice notice-neutral">${t("financeNotConfigured")}</div>`;
+    }
+    if (module === "access") {
+      if (adminSession().role !== "superAdmin") return `<div class="notice notice-warning">${t("accessDenied")}</div>`;
+      const accounts = state.education.users.filter(user => user.schoolId === school.id);
+      return `<div class="admin-page-heading"><div><p class="eyebrow">${t("education")} / ${t("accessControl")}</p><h1>${t("accessControl")}</h1><p>${t("privacyAdminNotice")}</p></div><button class="button button-dark" data-action="education-add" data-module="access" data-school="${school.id}">＋ ${t("createAccount")}</button></div><div class="notice notice-warning">${t("prototypeAuthWarning")}</div>${accounts.length ? `<div class="education-table-wrap"><table class="education-table"><thead><tr><th>${t("userName")}</th><th>${t("accessRole")}</th><th>${t("status")}</th><th></th></tr></thead><tbody>${accounts.map(user => `<tr><td>${esc(user.userName)}</td><td>${educationRoleName(user.role)}</td><td>${user.active ? t("activeAccount") : t("status")}</td><td><button class="text-button text-danger" data-action="education-user-delete" data-id="${user.id}">${t("delete")}</button></td></tr>`).join("")}</tbody></table></div>` : `<div class="empty-record-panel"><p>${t("noSchoolRecords")}</p></div>`}`;
+    }
+    if (module === "audit") {
+      const logs = state.education.audit.filter(entry => entry.schoolId === school.id).slice(0, 100);
+      return `<div class="admin-page-heading"><div><p class="eyebrow">${t("education")} / ${t("auditLogs")}</p><h1>${t("auditLogs")}</h1><p>${t("localStorageNote")}</p></div></div>${logs.length ? `<div class="education-table-wrap"><table class="education-table"><thead><tr><th>${t("startDate")}</th><th>${t("userName")}</th><th>${t("recordType")}</th><th>${t("school")}</th></tr></thead><tbody>${logs.map(entry => `<tr><td>${esc(entry.at)}</td><td>${esc(entry.userName)}</td><td>${esc(entry.action)}</td><td>${esc(schoolDisplayName(school))}</td></tr>`).join("")}</tbody></table></div>` : `<div class="empty-record-panel"><p>${t("noSchoolRecords")}</p></div>`}`;
+    }
+    const records = educationModuleRecords(school.id, module);
+    const sensitive = ["admissions", "students", "staff", "finance"].includes(module);
+    return `<div class="admin-page-heading"><div><p class="eyebrow">${t("education")} / ${t(educationModuleKeys[module])}</p><h1>${t(educationModuleKeys[module])}</h1><p>${esc(schoolDisplayName(school))} · ${records.length} ${t("recordsCount")}</p></div><button class="button button-dark" data-action="education-add" data-module="${module}" data-school="${school.id}">＋ ${t("addItem")}</button></div>${sensitive ? `<div class="notice notice-warning">${t("privacyEducation")}</div>` : ""}${records.length ? `<div class="education-record-grid">${records.map(record => {
+      const primary = record[educationSchemas[module][0]] || t("recordTitle");
+      const secondary = educationSchemas[module].slice(1).map(key => record[key]).find(Boolean) || "";
+      return `<article class="education-record-card"><span class="eyebrow">${t(educationModuleKeys[module])}</span><h3>${esc(primary)}</h3>${secondary ? `<p>${esc(secondary)}</p>` : ""}<div class="record-actions"><button class="text-button" data-action="education-edit" data-module="${module}" data-school="${school.id}" data-id="${record.id}">${t("edit")}</button><button class="text-button text-danger" data-action="education-delete" data-module="${module}" data-school="${school.id}" data-id="${record.id}">${t("delete")}</button></div></article>`;
+    }).join("")}</div>` : `<div class="empty-record-panel"><p>${t("noPrivateRecords")}</p><button class="button button-outline-dark" data-action="education-add" data-module="${module}" data-school="${school.id}">${t("addItem")}</button></div>`}`;
+  }
+
+  function adminEducation() {
+    const session = adminSession();
+    const user = activeEducationUser();
+    let schoolId = route.params.get("school") || session.schoolId || "";
+    if (session.role !== "superAdmin") schoolId = session.schoolId;
+    const school = schoolId ? schoolById(schoolId) : null;
+    if (session.role !== "superAdmin" && !school) return `<div class="notice notice-warning">${t("accessDenied")}</div>`;
+    if (!school) return educationDashboard(state.education.schools);
+    const module = route.params.get("view") || defaultEducationModule(session.role);
+    if (!educationModules.includes(module) || !canManageSchool(school.id) || !canAccessEducationModule(module, school.id)) {
+      return `<div class="admin-page-heading"><div><p class="eyebrow">${t("education")}</p><h1>${t("accessDenied")}</h1></div></div><div class="notice notice-warning">${t("accessDenied")}</div>`;
+    }
+    const allowed = educationModules.filter(item => canAccessEducationModule(item, school.id));
+    const selector = session.role === "superAdmin" ? `<label class="education-school-selector"><span>${t("selectSchool")}</span><select data-action="education-school-select">${state.education.schools.map((item, index) => `<option value="${item.id}" ${item.id === school.id ? "selected" : ""}>${esc(schoolDisplayName(item, index))}</option>`).join("")}</select></label>` : `<span class="education-user-role">${esc(educationRoleName(user?.role || ""))}</span>`;
+    return `<div class="education-admin-toolbar">${selector}<a class="text-link" href="#/admin/education">${t("centralEducationDashboard")} ↗</a></div><nav class="education-module-nav">${allowed.map(item => educationModuleLink(item, school.id, module)).join("")}</nav><div class="education-admin-content">${educationRecordsView(school, module)}</div>`;
+  }
+
   function adminSection() {
     const section = route.section || "dashboard";
     if (section === "dashboard") return dashboard();
     if (section === "buildings") return adminBuildings();
     if (section === "floors") return adminFloors();
+    if (section === "education") return adminEducation();
     if (section === "structure") return `<div class="admin-page-heading"><div><p class="eyebrow">YGX GROUP / ${t("management")}</p><h1>${t("corporateStructure")}</h1><p>${t("ecosystemText")}</p></div></div>${ecosystemAdminContent()}`;
     if (section === "settings") return `<div class="admin-page-heading"><div><p class="eyebrow">YGX GROUP / ADMINISTRATION</p><h1>${t("settings")}</h1><p>${t("localStorageNote")}</p></div></div><div class="settings-card"><p class="eyebrow">${t("localOnly")}</p><h2>${t("privacy")}</h2><p>${t("securityWarning")}</p><p>${t("localStorageNote")}</p><button class="button button-danger" data-action="clear-local-data">${t("clearLocalData")}</button></div>`;
     if (labels[section]) return recordsPage(section, true);
@@ -388,7 +625,9 @@
 
   function adminLoginPage() {
     if (hasAdminSession()) {
-      return `<main class="auth-page"><section class="auth-card"><div class="auth-topbar"><a class="brand auth-brand" href="${pageHref("")}"><span class="brand-mark">YGX</span><span class="brand-name">GROUP</span></a>${authLanguageControl()}</div><p class="eyebrow">${t("management")}</p><h1>${t("adminTitle")}</h1><p>${t("adminSignedIn")}</p><div class="notice notice-warning auth-warning">${t("prototypeAuthWarning")}</div><div class="auth-actions"><a class="button button-dark" href="#/admin/dashboard">${t("dashboard")} ↗</a><button class="button button-outline-dark" data-action="admin-logout">${t("signOut")}</button></div></section></main>`;
+      const educationOnly = adminSession().role !== "superAdmin";
+      const destination = educationOnly ? "#/admin/education" : "#/admin/dashboard";
+      return `<main class="auth-page"><section class="auth-card"><div class="auth-topbar"><a class="brand auth-brand" href="${pageHref("")}"><span class="brand-mark">YGX</span><span class="brand-name">GROUP</span></a>${authLanguageControl()}</div><p class="eyebrow">${t("management")}</p><h1>${t("adminTitle")}</h1><p>${t("adminSignedIn")}</p><div class="notice notice-warning auth-warning">${t("prototypeAuthWarning")}</div><div class="auth-actions"><a class="button button-dark" href="${destination}">${educationOnly ? t("education") : t("dashboard")} ↗</a><button class="button button-outline-dark" data-action="admin-logout">${t("signOut")}</button></div></section></main>`;
     }
     let credentialExists = false;
     try { credentialExists = Boolean(localStorage.getItem(adminCredentialKey)); } catch (error) { console.error("Could not check administrator setup:", error); }
@@ -424,6 +663,10 @@
       go("admin/login");
       route = parseRoute();
       return adminLoginPage();
+    }
+    if (adminSession().role !== "superAdmin" && route.section !== "education") {
+      go(`admin/education?school=${encodeURIComponent(adminSession().schoolId)}&view=${route.params.get("view") || defaultEducationModule(adminSession().role)}`);
+      route = parseRoute();
     }
     return `<main class="admin-shell">${adminMenu()}<section class="admin-content">${adminSection()}</section></main>`;
   }
@@ -585,6 +828,15 @@
     else if (route.path === "ecosystem") page = ecosystemPage();
     else if (route.path === "entertainment") page = entertainmentPage();
     else if (route.path === "subsidiaries") page = subsidiariesPage();
+    else if (route.path === "education" && route.section === "apply") {
+      const school = schoolById(route.id);
+      page = school ? educationApplicationPage(school) : notFound();
+    }
+    else if (route.path === "education" && route.section === "school") {
+      const school = schoolById(route.id);
+      page = school ? educationSchoolPublicProfile(school) : notFound();
+    }
+    else if (route.path === "education") page = educationPublicPage();
     else if (route.path === "organization") page = organizationPage(route.section);
     else if (route.path === "profile") page = recordProfile(route.section, route.id);
     else if (route.path === "buildings" && route.section) page = buildingPage(route.section);
@@ -617,9 +869,53 @@
     modal.querySelector("input")?.focus();
   }
 
+  function openEducationModal(module, schoolId, record = null) {
+    const schema = module === "access" ? ["userName", "accessRole", "accessCode"] : educationSchemas[module];
+    if (!schema) return;
+    const inputs = schema.map((key, index) => {
+      if (key === "accessRole") return `<label class="field"><span>${t(key)}</span><select name="${key}" required><option value="">${t("selectSchool")}</option>${educationRoles.map(role => `<option value="${role}" ${record?.role === role ? "selected" : ""}>${educationRoleName(role)}</option>`).join("")}</select></label>`;
+      const choices = {
+        academicCategory: [["grade-level", "gradeLevels"], ["class-section", "classSections"], ["subject", "subject"], ["curriculum", "curriculum"], ["academic-calendar", "academicCalendar"], ["timetable", "timetable"], ["exam", "exam"], ["homework", "homework"], ["grade", "grade"], ["transcript", "transcript"]],
+        facilityType: [["classroom", "classroom"], ["laboratory", "laboratory"], ["library", "library"], ["sports-facility", "sportsFacility"], ["cafeteria", "cafeteria"], ["medical-room", "medicalRoom"], ["computer-room", "computerRoom"], ["campus-building", "campusBuilding"], ["maintenance", "maintenance"]]
+      }[key];
+      if (choices) return `<label class="field"><span>${t(key)}</span><select name="${key}"><option value="">${t("notConfigured")}</option>${choices.map(([value, label]) => `<option value="${value}" ${record?.[key] === value ? "selected" : ""}>${t(label)}</option>`).join("")}</select></label>`;
+      const isCode = key === "accessCode";
+      const area = !isCode && (["content", "details", "requiredDocuments", "examRecords", "academicPerformance", "behaviorRecords", "parentContacts", "transferGraduation", "employmentInformation", "workSchedule", "qualifications", "subjects", "financialAid", "discounts", "scholarships", "refundRecords"].includes(key));
+      const type = isCode ? "password" : ["applicationDate", "startDate", "paymentDate", "sendDate", "maintenanceDate"].includes(key) ? "date" : "text";
+      const value = isCode ? "" : record?.[key] || "";
+      const control = area
+        ? `<textarea name="${key}" rows="3">${esc(value)}</textarea>`
+        : `<input name="${key}" type="${type}" value="${esc(value)}" ${isCode ? 'minlength="12" autocomplete="new-password" required' : ""} ${index === 0 ? "required" : ""}>`;
+      return `<label class="field ${area ? "field-wide" : ""}"><span>${t(key)}</span>${control}</label>`;
+    }).join("");
+    const modal = document.querySelector(".modal-root");
+    modal.innerHTML = `<div class="modal-backdrop" data-action="modal-close"><section class="record-modal education-record-modal" role="dialog" aria-modal="true"><div class="modal-heading"><div><p class="eyebrow">${t("education")} / ${t(educationModuleKeys[module] || "accessControl")}</p><h2>${record ? t("edit") : t("addItem")}</h2></div><button data-action="modal-close" class="modal-close" aria-label="${t("cancel")}">×</button></div><form data-form="${module === "access" ? "education-user" : "education-record"}" data-module="${module}" data-school="${schoolId}" data-id="${record?.id || ""}"><div class="form-grid">${inputs}</div><p class="form-error" aria-live="polite"></p><div class="form-actions"><button class="button button-dark" type="submit">${t("save")}</button><button class="button button-outline-dark" type="button" data-action="modal-close">${t("cancel")}</button></div></form></section></div>`;
+    modal.querySelector(".modal-backdrop").addEventListener("click", event => { if (event.target === event.currentTarget) closeModal(); });
+    modal.querySelector("input")?.focus();
+  }
+
   function closeModal() {
     document.querySelector(".modal-root").innerHTML = "";
     editingRecordId = null;
+  }
+
+  function addEducationAudit(action, schoolId, actor = "") {
+    const session = adminSession();
+    state.education.audit.unshift({
+      id: `audit-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      at: new Date().toISOString(),
+      userName: actor || session?.userName || t("superAdministrator"),
+      role: actor ? "public" : session?.role || "superAdmin",
+      schoolId,
+      action
+    });
+    state.education.audit = state.education.audit.slice(0, 1000);
+  }
+
+  async function createEducationCredential(code) {
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    const digest = await deriveAccessCode(code, salt);
+    return { salt: encodeBase64(salt), digest: encodeBase64(digest) };
   }
 
   function changeFloor(key) {
@@ -664,6 +960,31 @@
       state.records[key] = state.records[key].filter(item => item.id !== id);
       if (persist()) { render(); notify(t("recordDeleted")); }
     }
+    if (action === "education-add") {
+      const schoolId = control.dataset.school, module = control.dataset.module;
+      if (canAccessEducationModule(module, schoolId)) openEducationModal(module, schoolId);
+      else notify(t("accessDenied"), true);
+    }
+    if (action === "education-edit") {
+      const schoolId = control.dataset.school, module = control.dataset.module;
+      const record = state.education.records[module]?.find(item => item.id === control.dataset.id && item.schoolId === schoolId);
+      if (record && canAccessEducationModule(module, schoolId)) openEducationModal(module, schoolId, record);
+      else notify(t("accessDenied"), true);
+    }
+    if (action === "education-delete") {
+      const { school: schoolId, module, id } = control.dataset;
+      if (!canAccessEducationModule(module, schoolId) || !window.confirm(t("delete") + "?")) return;
+      state.education.records[module] = state.education.records[module].filter(record => !(record.id === id && record.schoolId === schoolId));
+      addEducationAudit(`${module}: deleted record`, schoolId);
+      if (persist()) { render(); notify(t("educationRecordDeleted")); }
+    }
+    if (action === "education-user-delete") {
+      const user = state.education.users.find(item => item.id === control.dataset.id);
+      if (adminSession().role !== "superAdmin" || !user || !window.confirm(t("delete") + "?")) return;
+      state.education.users = state.education.users.filter(item => item.id !== user.id);
+      addEducationAudit("access: deleted account", user.schoolId);
+      if (persist()) { render(); notify(t("recordDeleted")); }
+    }
     if (action === "modal-close") closeModal();
     if (action === "admin-logout") {
       sessionStorage.removeItem(adminSessionKey);
@@ -679,6 +1000,7 @@
       if (!window.confirm(t("confirmClearAll"))) return;
       state.floors = originalFloors.map(cloneFloor);
       state.records = Object.fromEntries(Object.keys(labels).map(key => [key, []]));
+      state.education = emptyEducationState();
       if (persist()) { render(); notify(t("floorCleared")); }
     }
   });
@@ -696,6 +1018,9 @@
       selectedFloorId = floorKey(floor);
       floorEditMode = false;
       go(`admin/floors?building=${control.value}`);
+    }
+    if (control.dataset.action === "education-school-select") {
+      go(`admin/education?school=${encodeURIComponent(control.value)}&view=${route.params.get("view") || "profile"}`);
     }
   });
 
@@ -726,13 +1051,28 @@
           localStorage.setItem(adminCredentialKey, JSON.stringify({ salt: encodeBase64(salt), digest: encodeBase64(digest) }));
         } else {
           const saved = JSON.parse(localStorage.getItem(adminCredentialKey) || "null");
-          if (!saved?.salt || !saved?.digest) { error.textContent = t("invalidAccessCode"); return; }
-          const salt = Uint8Array.from(atob(saved.salt), character => character.charCodeAt(0));
-          const expected = Uint8Array.from(atob(saved.digest), character => character.charCodeAt(0));
-          const actual = await deriveAccessCode(code, salt);
-          if (!sameBytes(actual, expected)) { error.textContent = t("invalidAccessCode"); return; }
+          let session = null;
+          if (saved?.salt && saved?.digest) {
+            const salt = Uint8Array.from(atob(saved.salt), character => character.charCodeAt(0));
+            const expected = Uint8Array.from(atob(saved.digest), character => character.charCodeAt(0));
+            const actual = await deriveAccessCode(code, salt);
+            if (sameBytes(actual, expected)) session = { role: "superAdmin", userName: "Super administrator", schoolId: "" };
+          }
+          if (!session) {
+            for (const user of state.education.users.filter(account => account.active)) {
+              const salt = Uint8Array.from(atob(user.salt), character => character.charCodeAt(0));
+              const expected = Uint8Array.from(atob(user.digest), character => character.charCodeAt(0));
+              const actual = await deriveAccessCode(code, salt);
+              if (sameBytes(actual, expected)) {
+                session = { role: user.role, userName: user.userName, userId: user.id, schoolId: user.schoolId };
+                break;
+              }
+            }
+          }
+          if (!session) { error.textContent = t("invalidAccessCode"); return; }
+          sessionStorage.setItem(adminSessionKey, JSON.stringify(session));
         }
-        sessionStorage.setItem(adminSessionKey, "active");
+        if (form.dataset.mode === "setup") sessionStorage.setItem(adminSessionKey, JSON.stringify({ role: "superAdmin", userName: "Super administrator", schoolId: "" }));
         go("admin/dashboard");
       } catch (authError) {
         console.error("Administrator authentication failed:", authError);
@@ -759,6 +1099,109 @@
       if (index < 0) { error.textContent = t("noFloorDetails"); return; }
       state.floors[index] = { ...state.floors[index], ...values, assigned: true };
       if (persist()) { floorEditMode = false; render(); notify(t("floorSaved")); }
+    }
+    if (form.dataset.form === "education-application") {
+      event.preventDefault();
+      const schoolId = form.dataset.school, error = form.querySelector(".form-error");
+      if (!schoolById(schoolId)) { error.textContent = t("accessDenied"); return; }
+      const data = new FormData(form);
+      const application = {
+        id: `application-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        schoolId,
+        applicantName: String(data.get("applicantName") || "").trim(),
+        desiredGrade: String(data.get("desiredGrade") || "").trim(),
+        guardianContact: String(data.get("guardianContact") || "").trim(),
+        applicationDate: new Date().toISOString().slice(0, 10),
+        requiredDocuments: String(data.get("requiredDocuments") || "").trim(),
+        examRecords: "",
+        applicationStatus: "Submitted",
+        admissionDecision: "",
+        enrollmentConfirmation: ""
+      };
+      if (!application.applicantName || !application.desiredGrade || !application.guardianContact) { error.textContent = t("missingName"); return; }
+      state.education.records.admissions.unshift(application);
+      addEducationAudit("admissions: received application", schoolId, "Public applicant");
+      if (persist()) { render(); notify(t("applicationReceived")); }
+      return;
+    }
+    if (form.dataset.form === "education-school") {
+      event.preventDefault();
+      const school = schoolById(form.dataset.school);
+      if (!school || !canManageSchool(school.id)) { form.querySelector(".form-error").textContent = t("accessDenied"); return; }
+      const data = new FormData(form), values = {};
+      for (const key of ["name", "logoUrl", "description", "address", "publicContact", "website", "socialLinks", "establishedYear", "schoolDirector", "studentCapacity", "currentStudents", "teacherCount"]) values[key] = String(data.get(key) || "").trim();
+      values.status = String(data.get("schoolStatus") || "").trim() || "setup-required";
+      values.facilities = String(data.get("facilities") || "").split("\n").map(value => value.trim()).filter(Boolean);
+      values.campusPhotos = String(data.get("campusPhotos") || "").split("\n").map(value => value.trim()).filter(Boolean);
+      const error = form.querySelector(".form-error");
+      if (!values.name) { error.textContent = t("missingName"); return; }
+      if ([values.logoUrl, values.website].some(value => value && !isHttpUrl(value)) || values.campusPhotos.some(value => !isHttpUrl(value))) { error.textContent = t("invalidImageUrl"); return; }
+      Object.assign(school, values);
+      addEducationAudit("profile: updated school profile", school.id);
+      if (persist()) { render(); notify(t("schoolSaved")); }
+    }
+    if (form.dataset.form === "education-tuition") {
+      event.preventDefault();
+      const school = schoolById(form.dataset.school), error = form.querySelector(".form-error");
+      if (!school || !canAccessEducationModule("finance", school.id)) { error.textContent = t("accessDenied"); return; }
+      const data = new FormData(form);
+      for (const [key, value] of data.entries()) {
+        const text = String(value).trim();
+        school.tuition[key] = ["paymentHistory", "outstandingBalances", "refundRecords"].includes(key)
+          ? text.split("\n").map(item => item.trim()).filter(Boolean)
+          : text;
+      }
+      addEducationAudit("finance: updated tuition policy", school.id);
+      if (persist()) { render(); notify(t("recordSaved")); }
+    }
+    if (form.dataset.form === "education-record") {
+      event.preventDefault();
+      const module = form.dataset.module, schoolId = form.dataset.school, error = form.querySelector(".form-error");
+      if (!canAccessEducationModule(module, schoolId)) { error.textContent = t("accessDenied"); return; }
+      const data = new FormData(form), record = {};
+      for (const [key, value] of data.entries()) record[key] = String(value).trim();
+      const primary = educationSchemas[module][0];
+      if (!record[primary]) { error.textContent = t("missingName"); return; }
+      const index = state.education.records[module].findIndex(item => item.id === form.dataset.id && item.schoolId === schoolId);
+      record.id = index >= 0 ? state.education.records[module][index].id : `edu-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      record.schoolId = schoolId;
+      if (index >= 0) state.education.records[module][index] = record;
+      else state.education.records[module].unshift(record);
+      addEducationAudit(`${module}: ${index >= 0 ? "updated" : "added"} record`, schoolId);
+      if (persist()) { closeModal(); render(); notify(t("educationRecordSaved")); }
+    }
+    if (form.dataset.form === "education-user") {
+      event.preventDefault();
+      const error = form.querySelector(".form-error"), data = new FormData(form);
+      const userName = String(data.get("userName") || "").trim();
+      const role = String(data.get("accessRole") || "");
+      const code = String(data.get("accessCode") || "");
+      const schoolId = form.dataset.school;
+      if (adminSession().role !== "superAdmin" || !schoolById(schoolId)) { error.textContent = t("accessDenied"); return; }
+      if (!userName || !educationRoles.includes(role) || code.length < 12) { error.textContent = code.length < 12 ? t("codeTooShort") : t("missingName"); return; }
+      if (state.education.users.some(user => user.schoolId === schoolId && user.userName.toLowerCase() === userName.toLowerCase())) { error.textContent = t("accountConflict"); return; }
+      try {
+        const credential = await createEducationCredential(code);
+        for (const user of state.education.users) {
+          const salt = Uint8Array.from(atob(user.salt), character => character.charCodeAt(0));
+          const digest = await deriveAccessCode(code, salt);
+          if (sameBytes(digest, Uint8Array.from(atob(user.digest), character => character.charCodeAt(0)))) { error.textContent = t("accountConflict"); return; }
+        }
+        const master = JSON.parse(localStorage.getItem(adminCredentialKey) || "null");
+        if (master?.salt) {
+          const masterHash = await deriveAccessCode(code, Uint8Array.from(atob(master.salt), character => character.charCodeAt(0)));
+          if (sameBytes(masterHash, Uint8Array.from(atob(master.digest), character => character.charCodeAt(0)))) { error.textContent = t("accountConflict"); return; }
+        }
+        state.education.users.unshift({
+          id: `edu-user-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          userName, role, schoolId, active: true, ...credential
+        });
+        addEducationAudit("access: created account", schoolId);
+        if (persist()) { closeModal(); render(); notify(t("accountCreated")); }
+      } catch (accountError) {
+        console.error("Could not create education account:", accountError);
+        error.textContent = accountError.message || t("authUnavailable");
+      }
     }
     if (form.dataset.form === "record") {
       event.preventDefault();

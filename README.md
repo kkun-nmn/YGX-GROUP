@@ -43,4 +43,6 @@ On a new browser profile all floor assignment fields, including facilities and i
 
 ## Data and privacy
 
-The app does not provide authentication or a shared database. The admin interface is a local management tool, not a protected production administrator service. Browser `localStorage` changes stay on the device and do not synchronize across users or devices. Do not enter confidential data.
+The admin login asks the first-time administrator to create an access code; no code is preconfigured or included in the repository. A salted PBKDF2 hash is stored in this browser, and login sessions last for the current browser tab. If you forget the code, reset this browser's administrator setup from the login screen; existing management records remain.
+
+This client-side login is for prototype testing, not production security. Browser `localStorage` changes stay on the device and do not synchronize across users or devices. Do not enter confidential data; use server-side authentication and shared storage for production.

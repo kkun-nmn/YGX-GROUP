@@ -1,6 +1,9 @@
 (() => {
   const { headquarters, organizations, floors: originalFloors, translations } = window.YGX_DATA;
   const storageKey = "ygx-group-platform-v1";
+  const adminCredentialKey = "ygx-admin-credential-v1";
+  const adminSessionKey = "ygx-admin-session";
+  const pagesBasePath = "/YGX-GROUP/";
   const labels = {
     artists: "artists", actors: "actors", producers: "producers", choreographers: "choreographers", creative: "creativePersonnel",
     songs: "songs", projects: "projects", employees: "employees", news: "news", subsidiaries: "subsidiaries"
@@ -77,11 +80,25 @@
     const raw = location.hash.replace(/^#\/?/, "");
     const [path = "", query = ""] = raw.split("?");
     const parts = path.split("/").filter(Boolean);
+    if (!raw) {
+      const currentPath = location.pathname.replace(/^\/YGX-GROUP\/?/, "").replace(/\/+$/, "");
+      if (["entertainment", "buildings", "subsidiaries"].includes(currentPath)) {
+        return { path: currentPath, section: "", id: "", params: new URLSearchParams(location.search) };
+      }
+    }
     return { path: parts[0] || "home", section: parts[1] || "", id: parts[2] || "", params: new URLSearchParams(query) };
+  }
+
+  function pageHref(path) {
+    return `${pagesBasePath}${path ? `${path}/` : ""}`;
   }
 
   function go(path) {
     location.hash = `/${path.replace(/^\/+/, "")}`;
+  }
+
+  function hasAdminSession() {
+    return sessionStorage.getItem(adminSessionKey) === "active";
   }
 
   function floorKey(floor) {
@@ -122,22 +139,22 @@
   }
 
   function header() {
-    const links = [["home", "home"], ["ecosystem", "ecosystem"], ["entertainment", "entertainment"], ["buildings", "buildings"], ["divisions", "divisions"], ["news", "news"]];
+    const links = [["home", "home", pageHref("")], ["entertainment", "entertainment", pageHref("entertainment")], ["buildings", "buildings", pageHref("buildings")], ["subsidiaries", "subsidiaries", pageHref("subsidiaries")], ["ecosystem", "ecosystem", "#/ecosystem"], ["news", "news", "#/news"]];
     return `<header class="site-header">
-      <a class="brand" href="#/home" aria-label="YGX Group home"><span class="brand-mark">YGX</span><span class="brand-name">GROUP</span></a>
+      <a class="brand" href="${pageHref("")}" aria-label="YGX Group home"><span class="brand-mark">YGX</span><span class="brand-name">GROUP</span></a>
       <button class="mobile-menu" data-action="menu" aria-label="${t("menu")}"><span></span><span></span><span></span></button>
-      <nav class="main-nav">${links.map(([path, label]) => `<a href="#/${path}" class="${route.path === path ? "active" : ""}">${t(label)}</a>`).join("")}</nav>
+      <nav class="main-nav">${links.map(([path, label, href]) => `<a href="${href}" class="${route.path === path ? "active" : ""}">${t(label)}</a>`).join("")}<a class="mobile-admin-nav" href="#/admin/login">${t("admin")} ↗</a></nav>
       <div class="header-actions">
         <button class="icon-button" data-action="search-toggle" aria-label="${t("search")}">⌕</button>
         <label class="language-switch" aria-label="${t("selectLanguage")}"><span>◎</span><select data-action="language" aria-label="${t("selectLanguage")}"><option value="en" ${language() === "en" ? "selected" : ""}>EN</option><option value="mn" ${language() === "mn" ? "selected" : ""}>MN</option></select></label>
-        <a class="admin-link" href="#/admin">${t("admin")} <span>↗</span></a>
+        <a class="admin-link" href="#/admin/login">${t("admin")} <span>↗</span></a>
       </div>
     </header>
     <div class="global-search" hidden><input type="search" placeholder="${t("searchOrganizations")}" data-action="global-search" value="${esc(searchTerm)}"><button data-action="search-close" aria-label="${t("cancel")}">×</button></div>`;
   }
 
   function footer() {
-    return `<footer class="site-footer"><div class="footer-top"><a class="brand brand-light" href="#/home"><span class="brand-mark">YGX</span><span class="brand-name">GROUP</span></a><span>${t("vision")}</span><a href="#/admin">${t("openAdmin")} ↗</a></div><div class="footer-bottom"><span>© YGX GROUP</span><span>${t("footerNote")}</span><span>${t("privacy")}</span></div></footer>`;
+    return `<footer class="site-footer"><div class="footer-top"><a class="brand brand-light" href="${pageHref("")}"><span class="brand-mark">YGX</span><span class="brand-name">GROUP</span></a><span>${t("vision")}</span><a href="#/admin/login">${t("admin")} ↗</a></div><div class="footer-bottom"><span>© YGX GROUP</span><span>${t("footerNote")}</span><span>${t("privacy")}</span></div></footer>`;
   }
 
   function buildingCard(building, index) {
@@ -152,6 +169,11 @@
     return `<main>
       <section class="hero"><div class="hero-backdrop"></div><div class="hero-content"><p class="eyebrow">${t("heroTag")}</p><h1>${t("slogan")}</h1><p class="hero-sub">${t("heroSub")}</p><a class="button button-light" href="#/ecosystem">${t("explore")} <span>↗</span></a></div><div class="hero-side-note">SEOUL&nbsp; · &nbsp;ULAANBAATAR&nbsp; · &nbsp;NEW YORK</div><div class="hero-bottom"><span>01 — 03</span><span>${t("location")}</span><span>SCROLL TO EXPLORE ↓</span></div></section>
       <section class="intro-section section-wrap"><div class="intro-index">01 / <span>VISION</span></div><div class="intro-copy"><p class="eyebrow">${t("introEyebrow")}</p><h2>${t("intro")}</h2><p>${t("vision")}</p><a class="text-link" href="#/ecosystem">${t("ecosystemTitle")} <span>↗</span></a></div><div class="intro-side"><span class="monogram">X</span><span>BUILDING A MORE<br>CONNECTED WORLD</span></div></section>
+      <section class="home-sections"><div class="section-wrap"><p class="eyebrow">${t("homeSections")}</p><div class="home-section-grid">
+        <a class="home-section-card home-section-entertainment" href="${pageHref("entertainment")}"><span class="home-section-number">01</span><span class="home-section-mark">♫</span><h2>${t("entertainment")}</h2><p>${t("sectionEntertainment")}</p><span class="home-section-cta">${t("explore")} ↗</span></a>
+        <a class="home-section-card home-section-buildings" href="${pageHref("buildings")}"><span class="home-section-number">02</span><span class="home-section-mark">▥</span><h2>${t("buildings")}</h2><p>${t("sectionBuildings")}</p><span class="home-section-cta">${t("explore")} ↗</span></a>
+        <a class="home-section-card home-section-subsidiaries" href="${pageHref("subsidiaries")}"><span class="home-section-number">03</span><span class="home-section-mark">⌘</span><h2>${t("subsidiaries")}</h2><p>${t("sectionSubsidiaries")}</p><span class="home-section-cta">${t("explore")} ↗</span></a>
+      </div></div></section>
       <section class="headquarters-section"><div class="section-wrap"><div class="section-heading"><div><p class="eyebrow">${t("headquartersLabel")}</p><h2>${t("headquartersTitle")}</h2></div><a class="text-link" href="#/buildings">${t("discover")} <span>↗</span></a></div><div class="building-grid">${headquarters.map(buildingCard).join("")}</div></div></section>
       <section class="ecosystem-band"><div class="section-wrap ecosystem-band-inner"><p class="eyebrow">02 / ECOSYSTEM</p><div><h2>${t("ecosystemTitle")}</h2><p>${t("ecosystemText")}</p><a class="button button-outline" href="#/ecosystem">${t("explore")} <span>↗</span></a></div></div></section>
       <section class="division-preview section-wrap"><div><p class="eyebrow">03 / YGX GROUP</p><h2>${t("divisionsTitle")}</h2><p>${t("divisionsText")}</p></div><div class="division-chips">${organizations.filter(org => org.category === "Division").map(org => `<a href="#/divisions/${encodeURIComponent(org.name)}">${esc(org.name)} <span>↗</span></a>`).join("")}</div></section>
@@ -168,6 +190,27 @@
       const entries = shown.filter(org => org.category === group);
       return entries.length ? `<section class="directory-group"><div class="directory-group-head"><p class="eyebrow">${group === "Entertainment" ? t("entertainment") : group === "Corporate" ? t("corporateStructure") : t("divisions")} <span>${String(entries.length).padStart(2, "0")}</span></p><div class="hairline"></div></div><div class="organization-grid">${entries.map((org, index) => `<a class="organization-card" href="#/organization/${org.id}"><span class="org-index">${String(index + 1).padStart(2, "0")}</span><span><strong>${esc(org.name)}</strong><small>${org.category === "Division" ? t("divisions") : org.category === "Corporate" ? t("corporateStructure") : t("entertainment")}</small></span><span class="org-arrow">↗</span></a>`).join("")}</div></section>` : "";
     }).join("")}${shown.length ? "" : `<p class="empty-state">${t("noResults")}</p>`}</section></main>`;
+  }
+
+  function entertainmentPage() {
+    const categories = [
+      { title: "entertainmentCompanies", href: "#/ecosystem", mark: "◇", note: organizations.filter(item => item.category === "Entertainment").length, unit: "organizations" },
+      { title: "artistsAndGroups", href: "#/artists", mark: "♫", note: state.records.artists.length, unit: "artists" },
+      { title: "actorsAndActresses", href: "#/actors", mark: "◉", note: state.records.actors.length, unit: "actors" },
+      { title: "producersComposers", href: "#/producers", mark: "✳", note: state.records.producers.length, unit: "producers" },
+      { title: "choreography", href: "#/choreographers", mark: "⌁", note: state.records.choreographers.length, unit: "choreographers" },
+      { title: "musicArchive", href: "#/songs", mark: "♪", note: state.records.songs.length, unit: "songs" }
+    ];
+    return `<main class="page-main"><section class="page-hero compact-hero"><p class="eyebrow">YGX GROUP / ${t("entertainment")}</p><h1>${t("entertainmentDirectory")}</h1><p>${t("entertainmentIntro")}</p></section><section class="content-section"><div class="entertainment-links">${categories.map((category, index) => `<a class="entertainment-link-card" href="${category.href}"><span class="entertainment-link-index">0${index + 1}</span><span class="entertainment-link-mark">${category.mark}</span><strong>${t(category.title)}</strong><small>${category.note} ${t(category.unit)}</small><span class="entertainment-link-arrow">↗</span></a>`).join("")}</div><section class="directory-group entertainment-organizations"><div class="directory-group-head"><p class="eyebrow">${t("entertainmentCompanies")} <span>${organizations.filter(item => item.category === "Entertainment").length}</span></p><div class="hairline"></div></div><div class="organization-grid">${organizations.filter(item => item.category === "Entertainment").map(org => `<a class="organization-card" href="#/organization/${org.id}"><span class="org-index">${esc(org.category)}</span><span><strong>${esc(org.name)}</strong><small>${t("profile")}</small></span><span class="org-arrow">↗</span></a>`).join("")}</div></section><p class="notice notice-neutral">${t("ownershipNotice")}</p></section></main>`;
+  }
+
+  function subsidiariesPage() {
+    const categories = [
+      { key: "ygxDivisions", category: "Division" },
+      { key: "subsidiaryOrganizations", category: "Corporate" },
+      { key: "entertainmentCompanies", category: "Entertainment" }
+    ];
+    return `<main class="page-main"><section class="page-hero compact-hero"><p class="eyebrow">YGX GROUP / ${t("subsidiaries")}</p><h1>${t("subsidiaryDirectory")}</h1><p>${t("subsidiariesIntro")}</p></section><section class="content-section"><p class="notice notice-neutral ownership-notice">${t("ownershipNotice")}</p>${categories.map(group => { const entries = organizations.filter(item => item.category === group.category); return `<section class="directory-group subsidiary-group"><div class="directory-group-head"><p class="eyebrow">${t(group.key)} <span>${String(entries.length).padStart(2, "0")}</span></p><div class="hairline"></div></div><div class="organization-grid">${entries.map((org, index) => `<a class="organization-card" href="#/organization/${org.id}"><span class="org-index">${String(index + 1).padStart(2, "0")}</span><span><strong>${esc(org.name)}</strong><small>${t("profile")}</small></span><span class="org-arrow">↗</span></a>`).join("")}</div></section>`; }).join("")}</section></main>`;
   }
 
   function organizationPage(id) {
@@ -283,7 +326,7 @@
       ["songs", "musicArchive", "songs"], ["buildings", "buildings", "buildings"], ["floors", "floorsSection", "floors"],
       ["projects", "constructionProjects", "projects"], ["employees", "employees", "employees"], ["news", "news", "news"], ["settings", "settings", "settings"]
     ];
-    return `<aside class="admin-sidebar"><a class="admin-brand" href="#/admin"><span class="brand-mark">YGX</span><span>GROUP<br><small>ADMINISTRATION</small></span></a><p class="eyebrow">${t("management")}</p><nav>${entries.map(([path, key, icon]) => `<a href="#/admin/${path}" class="${route.section === path || (!route.section && path === "dashboard") ? "active" : ""}"><span class="admin-nav-icon">${adminIcon(icon)}</span>${t(key)}</a>`).join("")}</nav><div class="sidebar-bottom"><a href="#/home">← ${t("home")}</a><span>YGX GROUP · 1.0</span></div></aside>`;
+    return `<aside class="admin-sidebar"><a class="admin-brand" href="#/admin/dashboard"><span class="brand-mark">YGX</span><span>GROUP<br><small>ADMINISTRATION</small></span></a><p class="eyebrow">${t("management")}</p><nav>${entries.map(([path, key, icon]) => `<a href="#/admin/${path}" class="${route.section === path || (!route.section && path === "dashboard") ? "active" : ""}"><span class="admin-nav-icon">${adminIcon(icon)}</span>${t(key)}</a>`).join("")}</nav><div class="sidebar-bottom"><a href="${pageHref("")}">← ${t("home")}</a><button class="sidebar-logout" data-action="admin-logout">${t("signOut")} ↗</button><span>YGX GROUP · 1.0</span></div></aside>`;
   }
 
   function adminIcon(name) {
@@ -343,7 +386,45 @@
     return `<div class="admin-section-intro"><div><p class="eyebrow">${organizations.length + state.records.subsidiaries.length} ${t("organizations")}</p><p>${t("ecosystemText")}</p></div><button class="button button-dark" data-action="record-add" data-key="subsidiaries">＋ ${t("addItem")}</button></div><div class="organization-grid admin-organization-grid">${organizations.map(org => `<a class="organization-card" href="#/organization/${org.id}"><span class="org-index">${esc(org.category)}</span><span><strong>${esc(org.name)}</strong><small>${t("profile")}</small></span><span class="org-arrow">↗</span></a>`).join("")}${state.records.subsidiaries.map(record => `<div class="organization-card"><span class="org-index">${esc(record.category || t("subsidiaries"))}</span><span><strong>${esc(record.name)}</strong><small>${esc(record.description || t("editable"))}</small></span><button class="text-button" data-action="record-edit" data-key="subsidiaries" data-id="${record.id}">${t("edit")}</button></div>`).join("")}</div>`;
   }
 
+  function adminLoginPage() {
+    if (hasAdminSession()) {
+      return `<main class="auth-page"><section class="auth-card"><div class="auth-topbar"><a class="brand auth-brand" href="${pageHref("")}"><span class="brand-mark">YGX</span><span class="brand-name">GROUP</span></a>${authLanguageControl()}</div><p class="eyebrow">${t("management")}</p><h1>${t("adminTitle")}</h1><p>${t("adminSignedIn")}</p><div class="notice notice-warning auth-warning">${t("prototypeAuthWarning")}</div><div class="auth-actions"><a class="button button-dark" href="#/admin/dashboard">${t("dashboard")} ↗</a><button class="button button-outline-dark" data-action="admin-logout">${t("signOut")}</button></div></section></main>`;
+    }
+    let credentialExists = false;
+    try { credentialExists = Boolean(localStorage.getItem(adminCredentialKey)); } catch (error) { console.error("Could not check administrator setup:", error); }
+    const setup = !credentialExists;
+    return `<main class="auth-page"><section class="auth-card"><div class="auth-topbar"><a class="brand auth-brand" href="${pageHref("")}" aria-label="YGX Group home"><span class="brand-mark">YGX</span><span class="brand-name">GROUP</span></a>${authLanguageControl()}</div><p class="eyebrow">YGX GROUP / ${t("management")}</p><h1>${setup ? t("setupTitle") : t("loginTitle")}</h1><p class="auth-intro">${setup ? t("setupIntro") : t("loginIntro")}</p><div class="notice notice-warning auth-warning">${t("prototypeAuthWarning")}</div><form class="auth-form" data-form="admin-auth" data-mode="${setup ? "setup" : "login"}"><label class="field"><span>${t("accessCode")}</span><input name="accessCode" type="password" minlength="12" autocomplete="${setup ? "new-password" : "current-password"}" required></label>${setup ? `<label class="field"><span>${t("confirmAccessCode")}</span><input name="confirmCode" type="password" minlength="12" autocomplete="new-password" required></label>` : ""}<p class="form-error" aria-live="polite"></p><button class="button button-dark" type="submit">${setup ? t("setAccessCode") : t("signIn")} <span>↗</span></button></form><div class="auth-footer"><a href="${pageHref("")}">← ${t("home")}</a>${setup ? "" : `<button class="text-button" data-action="admin-reset">${t("resetAccess")}</button>`}</div></section></main>`;
+  }
+
+  function authLanguageControl() {
+    return `<label class="language-switch auth-language" aria-label="${t("selectLanguage")}"><span>◎</span><select data-action="language" aria-label="${t("selectLanguage")}"><option value="en" ${language() === "en" ? "selected" : ""}>EN</option><option value="mn" ${language() === "mn" ? "selected" : ""}>MN</option></select></label>`;
+  }
+
+  function encodeBase64(bytes) {
+    return btoa(String.fromCharCode(...new Uint8Array(bytes)));
+  }
+
+  async function deriveAccessCode(code, salt) {
+    if (!window.crypto?.subtle || !window.crypto?.getRandomValues) throw new Error(t("authUnavailable"));
+    const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(code), "PBKDF2", false, ["deriveBits"]);
+    return crypto.subtle.deriveBits({ name: "PBKDF2", salt, iterations: 250000, hash: "SHA-256" }, key, 256);
+  }
+
+  function sameBytes(left, right) {
+    if (left.byteLength !== right.byteLength) return false;
+    const a = new Uint8Array(left), b = new Uint8Array(right);
+    let difference = 0;
+    for (let index = 0; index < a.length; index++) difference |= a[index] ^ b[index];
+    return difference === 0;
+  }
+
   function adminPage() {
+    if (route.section === "login") return adminLoginPage();
+    if (!hasAdminSession()) {
+      go("admin/login");
+      route = parseRoute();
+      return adminLoginPage();
+    }
     return `<main class="admin-shell">${adminMenu()}<section class="admin-content">${adminSection()}</section></main>`;
   }
 
@@ -502,6 +583,8 @@
     let page;
     if (route.path === "home") page = homepage();
     else if (route.path === "ecosystem") page = ecosystemPage();
+    else if (route.path === "entertainment") page = entertainmentPage();
+    else if (route.path === "subsidiaries") page = subsidiariesPage();
     else if (route.path === "organization") page = organizationPage(route.section);
     else if (route.path === "profile") page = recordProfile(route.section, route.id);
     else if (route.path === "buildings" && route.section) page = buildingPage(route.section);
@@ -513,7 +596,7 @@
     else if (route.path === "admin") page = adminPage();
     else if (["entertainment", "artists", "actors", "producers", "choreographers", "songs"].includes(route.path)) page = recordsRoute();
     else page = notFound();
-    app.innerHTML = `${header()}${page}${route.path === "admin" ? "" : footer()}<div class="modal-root"></div>`;
+    app.innerHTML = `${route.path === "admin" ? "" : header()}${page}${route.path === "admin" ? "" : footer()}<div class="modal-root"></div>`;
     document.documentElement.lang = language();
     document.title = `YGX GROUP — ${t(route.path === "home" ? "slogan" : route.path === "admin" ? "adminTitle" : route.path).replace(/<br\s*\/?>/gi, " ")}`;
     initBuildingCanvas();
@@ -582,6 +665,16 @@
       if (persist()) { render(); notify(t("recordDeleted")); }
     }
     if (action === "modal-close") closeModal();
+    if (action === "admin-logout") {
+      sessionStorage.removeItem(adminSessionKey);
+      go("admin/login");
+    }
+    if (action === "admin-reset") {
+      if (!window.confirm(t("resetAccessConfirm"))) return;
+      localStorage.removeItem(adminCredentialKey);
+      sessionStorage.removeItem(adminSessionKey);
+      render();
+    }
     if (action === "clear-local-data") {
       if (!window.confirm(t("confirmClearAll"))) return;
       state.floors = originalFloors.map(cloneFloor);
@@ -617,8 +710,36 @@
     }
   });
 
-  document.addEventListener("submit", event => {
+  document.addEventListener("submit", async event => {
     const form = event.target;
+    if (form.dataset.form === "admin-auth") {
+      event.preventDefault();
+      const error = form.querySelector(".form-error");
+      const code = String(new FormData(form).get("accessCode") || "");
+      try {
+        if (code.length < 12) { error.textContent = t("codeTooShort"); return; }
+        if (form.dataset.mode === "setup") {
+          const confirmCode = String(new FormData(form).get("confirmCode") || "");
+          if (code !== confirmCode) { error.textContent = t("codeMismatch"); return; }
+          const salt = crypto.getRandomValues(new Uint8Array(16));
+          const digest = await deriveAccessCode(code, salt);
+          localStorage.setItem(adminCredentialKey, JSON.stringify({ salt: encodeBase64(salt), digest: encodeBase64(digest) }));
+        } else {
+          const saved = JSON.parse(localStorage.getItem(adminCredentialKey) || "null");
+          if (!saved?.salt || !saved?.digest) { error.textContent = t("invalidAccessCode"); return; }
+          const salt = Uint8Array.from(atob(saved.salt), character => character.charCodeAt(0));
+          const expected = Uint8Array.from(atob(saved.digest), character => character.charCodeAt(0));
+          const actual = await deriveAccessCode(code, salt);
+          if (!sameBytes(actual, expected)) { error.textContent = t("invalidAccessCode"); return; }
+        }
+        sessionStorage.setItem(adminSessionKey, "active");
+        go("admin/dashboard");
+      } catch (authError) {
+        console.error("Administrator authentication failed:", authError);
+        error.textContent = authError.message || t("authUnavailable");
+      }
+      return;
+    }
     if (form.dataset.form === "floor") {
       event.preventDefault();
       const data = new FormData(form);
@@ -654,6 +775,7 @@
   });
 
   window.addEventListener("hashchange", () => { route = parseRoute(); searchTerm = ""; activeRecordFilter = ""; floorEditMode = false; render(); });
+  window.addEventListener("popstate", () => { route = parseRoute(); searchTerm = ""; activeRecordFilter = ""; floorEditMode = false; render(); });
   window.addEventListener("resize", () => { if (document.querySelector(".building-canvas")) initBuildingCanvas(); });
   render();
 })();

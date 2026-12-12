@@ -1,1 +1,32 @@
-# YGX-GROUP
+# YGX GROUP
+
+A bilingual, responsive corporate ecosystem and building-management web app. The project is dependency-free and runs as a static site: open `index.html` in a browser or serve this directory with any static HTTP server.
+
+## Features
+
+- English and Mongolian interface with centralized translations.
+- Corporate ecosystem directory, profiles, divisions, and searchable management records.
+- Three headquarters with 400 above-ground floors and 19 basement floors, generated as unassigned records.
+- Floor explorer and administrator editor with save, edit, clear, cancel, empty/assigned filters, and validation.
+- Interactive procedural canvas building visualization with rotation, zoom, section view, and selected-floor highlighting.
+- The building renderer is a procedural massing concept; detailed architectural 3D assets and gallery images remain to be added.
+- Dashboard statistics calculated from the records currently stored in the browser.
+- Local persistence via `localStorage`. Changes are stored only in this browser and do not synchronize across users or devices.
+
+## Run
+
+Open `index.html` directly, or serve this folder, for example:
+
+```sh
+python3 -m http.server 8000
+```
+
+Then visit `http://localhost:8000`. No build step, external service, or package installation is required.
+
+## Floor data integrity
+
+On a new browser profile all floor assignment fields, including facilities and interior images, are empty. Building identity, location, floor number, and floor type are the only initial floor details. Administrator edits are saved locally; clearing a floor restores its original empty state.
+
+## Data and privacy
+
+The app does not provide authentication or a shared database. The admin interface is a local management tool, not a protected production administrator service. Do not enter confidential data.

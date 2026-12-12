@@ -1,6 +1,6 @@
 # YGX GROUP
 
-A bilingual, responsive corporate ecosystem and building-management web app. The project is dependency-free and runs as a static site: open `index.html` in a browser or serve this directory with any static HTTP server.
+A bilingual, responsive corporate ecosystem and building-management web app. The site uses Next.js static export for GitHub Pages; the original `index.html` remains available for direct static preview.
 
 ## Features
 
@@ -13,15 +13,29 @@ A bilingual, responsive corporate ecosystem and building-management web app. The
 - Dashboard statistics calculated from the records currently stored in the browser.
 - Local persistence via `localStorage`. Changes are stored only in this browser and do not synchronize across users or devices.
 
-## Run
+## Run locally
 
-Open `index.html` directly, or serve this folder, for example:
+Install and start Next.js:
 
 ```sh
-python3 -m http.server 8000
+npm ci
+npm run dev
 ```
 
-Then visit `http://localhost:8000`. No build step, external service, or package installation is required.
+Open `http://localhost:3000/YGX-GROUP/`.
+
+To build the GitHub Pages static export:
+
+```sh
+npm ci
+npm run build
+```
+
+The static site is written to `out/`. The project pages base path is `/YGX-GROUP`, and Next image optimization is disabled for static hosting.
+
+## GitHub Pages deployment
+
+The workflow at `.github/workflows/deploy.yml` builds and deploys `out/` when commits are pushed to `main`. In the repository's **Settings → Pages**, set the build and deployment source to **GitHub Actions**. The workflow deployment must complete successfully before the published URL is available: https://kkun-nmn.github.io/YGX-GROUP/.
 
 ## Floor data integrity
 
@@ -29,4 +43,4 @@ On a new browser profile all floor assignment fields, including facilities and i
 
 ## Data and privacy
 
-The app does not provide authentication or a shared database. The admin interface is a local management tool, not a protected production administrator service. Do not enter confidential data.
+The app does not provide authentication or a shared database. The admin interface is a local management tool, not a protected production administrator service. Browser `localStorage` changes stay on the device and do not synchronize across users or devices. Do not enter confidential data.
